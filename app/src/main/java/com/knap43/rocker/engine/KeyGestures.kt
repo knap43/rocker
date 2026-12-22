@@ -87,6 +87,8 @@ class KeyGestures(private val actor: Actor, private val handler: Handler) {
         self.captured = bothMapped || Kind.entries.any { actor.mapped(self.key, it, config) }
         self.plain = false
         if (!self.captured) {
+            // The mappings may have lapsed since the last press, e.g. because the music stopped.
+            self.flushTap()
             if (!config.hidePanel || actor.inCall()) return false
             self.captured = true
             self.plain = true
@@ -101,9 +103,14 @@ class KeyGestures(private val actor: Actor, private val handler: Handler) {
             other.cancelTimers()
             other.spent = true
             self.spent = true
+            other.flushTap()
+            self.flushTap()
             actor.fire(Gesture.BOTH)
             return true
         }
+        // A second press counts from its down, however long the finger lingers: stop the window here
+        // and let the up (a double) or the hold timer (a press, then a hold) decide.
+        if (self.tapPending) handler.removeCallbacks(self.tapTimeout)
         handler.postDelayed(self.holdTimeout, config.holdMs.toLong())
         return true
     }
@@ -121,7 +128,6 @@ class KeyGestures(private val actor: Actor, private val handler: Handler) {
 
         if (actor.mapped(self.key, Kind.DOUBLE)) {
             if (self.tapPending) {
-                handler.removeCallbacks(self.tapTimeout)
                 self.tapPending = false
                 actor.fire(Gesture.of(self.key, Kind.DOUBLE))
             } else {
@@ -129,6 +135,7 @@ class KeyGestures(private val actor: Actor, private val handler: Handler) {
                 handler.postDelayed(self.tapTimeout, actor.config().doubleMs.toLong())
             }
         } else {
+            self.flushTap()
             actor.fire(Gesture.of(self.key, Kind.PRESS))
         }
         return true
